@@ -72,7 +72,11 @@ class Base(DeclarativeBase):
 class User(Base):
     __tablename__ = "users"
 
-    # your columns here
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    email: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +85,11 @@ class User(Base):
 class Message(Base):
     __tablename__ = "messages"
 
-    # your columns here
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sender: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    recipient: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 def create_tables():

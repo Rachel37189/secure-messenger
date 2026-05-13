@@ -27,6 +27,8 @@ from server.main import app
 from server.models import Base, get_db
 from server.crypto import encrypt, decrypt
 
+import asyncio
+
 
 # ---------------------------------------------------------------------------
 # Test database setup — uses a separate file, wiped before each test
@@ -154,15 +156,22 @@ class TestEncryption:
     def test_messages_are_stored_encrypted(self, client):
         from server.models import Message
         token = register_and_login(client)
-        # send a message
-        # ... your code here ...
-        # query the DB directly
+        original = "secret note"
+
+        response = client.post(
+            "/messages",
+            json={"content": original, "recipient": "bob"},
+            headers=auth(token),
+        )
+        assert response.status_code == 201
+
         db = TestingSession()
         row = db.query(Message).first()
         db.close()
-        # assert the ciphertext is not plain text
-        # assert decrypt(ciphertext) returns the original
-        pass
+
+        assert row is not None
+        assert row.ciphertext != original
+        assert decrypt(row.ciphertext) == original
 
 
 # ===========================================================================
@@ -205,9 +214,70 @@ class TestMessaging:
     def test_user_sees_only_their_messages(self, client):
         alice_token = register_and_login(client, "alice", "secret123")
         bob_token   = register_and_login(client, "bob",   "secret456")
-        register_and_login(client, "charlie", "secret789")
+        charlie_token = register_and_login(client, "charlie", "secret789")
 
-        # alice → bob
-        # charlie → bob  (alice should NOT see this)
-        # ... your code here ...
-        pass
+        client.post(
+            "/messages",
+            json={"content": "alice to bob", "recipient": "bob"},
+            headers=auth(alice_token),
+        )
+
+        client.post(
+            "/messages",
+            json={"content": "charlie to bob", "recipient": "bob"},
+            headers=auth(charlie_token),
+        )
+
+        client.post(
+            "/messages",
+            json={"content": "bob to alice", "recipient": "alice"},
+            headers=auth(bob_token),
+        )
+
+        response = client.get("/messages", headers=auth(alice_token))
+        assert response.status_code == 200
+
+        messages = response.json()
+        contents = {message["content"] for message in messages}
+
+        assert "alice to bob" in contents
+        assert "bob to alice" in contents
+        assert "charlie to bob" not in contents
+        assert all(
+            message["sender"] == "alice" or message["recipient"] == "alice"
+            for message in messages
+        )
+
+
+# ===========================================================================
+# 4. SSE Streaming tests
+# ===========================================================================
+
+class TestSSEStreaming:
+
+    def test_stream_requires_auth(self, client):
+        response = client.get("/stream")
+        assert response.status_code in (401, 403)
+
+    def test_stream_rejects_bad_token(self, client):
+        response = client.get("/stream", headers={"Authorization": "Bearer fake-token"})
+        assert response.status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_broadcaster_publish_filters_correctly(self):
+        from server.broadcaster import Broadcaster
+        b = Broadcaster()
+        alice_queue = asyncio.Queue()
+        bob_queue = asyncio.Queue()
+        charlie_queue = asyncio.Queue()
+        b.subscribers = {"alice": alice_queue, "bob": bob_queue, "charlie": charlie_queue}
+        message = {"sender": "alice", "recipient": "bob", "content": "hi"}
+        await b.publish(message)
+        assert alice_queue.qsize() == 1
+        assert bob_queue.qsize() == 1
+        assert charlie_queue.qsize() == 0
+        msg_a = await alice_queue.get()
+        msg_b = await bob_queue.get()
+        assert msg_a == message
+        assert msg_b == message
+
