@@ -101,6 +101,7 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
 
+    log.info("user registered username=%s", body.username)
     return {"message": "user registered successfully"}
 
 
@@ -111,6 +112,7 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
 def login(body: LoginRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.username == body.username).first()
     if user is None or not verify_password(body.password, user.password_hash):
+        log.warning("failed login username=%s", body.username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid username or password",
@@ -118,6 +120,7 @@ def login(body: LoginRequest, db: Session = Depends(get_db)):
         )
 
     token = create_token(user.username)
+    log.info("login succeeded username=%s", user.username)
     return {"access_token": token, "token_type": "bearer"}
 
 
@@ -151,6 +154,12 @@ async def send_message(
 
     # Broadcast the message to all connected SSE clients
     await broadcaster.publish(response.model_dump(mode="json"))
+    log.info(
+        "message sent sender=%s recipient=%s message_id=%s",
+        username,
+        body.recipient,
+        message.id,
+    )
 
     return response
 
@@ -169,6 +178,8 @@ def get_messages(
         .order_by(Message.created_at)
         .all()
     )
+
+    log.info("messages fetched username=%s count=%d", username, len(messages))
 
     return [
         MessageResponse(
@@ -189,6 +200,8 @@ async def stream(
 ):
     queue = await broadcaster.subscribe(username)
 
+    log.info("SSE connect username=%s", username)
+
     async def event_generator():
         try:
             while True:
@@ -196,5 +209,6 @@ async def stream(
                 yield {"data": json.dumps(message)}
         finally:
             broadcaster.unsubscribe(username)
+            log.info("SSE disconnect username=%s", username)
 
     return EventSourceResponse(event_generator())

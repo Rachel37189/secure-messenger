@@ -44,7 +44,10 @@ EXAMPLE FLOW:
 
 import asyncio
 import json
+import logging
 from typing import Dict
+
+logger = logging.getLogger(__name__)
 
 
 class Broadcaster:
@@ -66,6 +69,7 @@ class Broadcaster:
         """
         queue = asyncio.Queue()
         self.subscribers[username] = queue
+        logger.debug("subscribe username=%s", username)
         return queue
 
     def unsubscribe(self, username: str) -> None:
@@ -76,6 +80,7 @@ class Broadcaster:
         """
         if username in self.subscribers:
             del self.subscribers[username]
+            logger.debug("unsubscribe username=%s", username)
 
     async def publish(self, message: dict) -> None:
         """
@@ -94,8 +99,8 @@ class Broadcaster:
                     }
         """
         # Iterate over all connected clients
-        print("SUBSCRIBERS:", self.subscribers.keys())
-        print("MESSAGE:", message)
+        logger.debug("subscribers=%s", list(self.subscribers.keys()))
+        logger.debug("message=%s", message)
         for username, queue in list(self.subscribers.items()):
             # Only deliver the message to relevant users
             if username != message.get("sender") and username != message.get("recipient"):
